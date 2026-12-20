@@ -1,0 +1,59 @@
+name: anken-desktop-qa
+services:
+  desktop-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      desktop-db:
+        condition: service_healthy
+    environment:
+      APP_NAME: 青葉制作室
+      APP_ENV: local
+      APP_DEBUG: "false"
+      APP_KEY: "${ANKEN_DESKTOP_KEY:?Set ANKEN_DESKTOP_KEY}"
+      APP_URL: http://127.0.0.1:8000
+      APP_LOCALE: ja
+      APP_FALLBACK_LOCALE: en
+      DB_CONNECTION: mysql
+      DB_HOST: desktop-db
+      DB_PORT: "3306"
+      DB_DATABASE: anken_desktop_demo
+      DB_USERNAME: anken_desktop_user
+      DB_PASSWORD: "${ANKEN_DESKTOP_DB_PASS:?Set ANKEN_DESKTOP_DB_PASS}"
+      DEMO_PASSWORD: "${ANKEN_DESKTOP_LOGIN:?Set ANKEN_DESKTOP_LOGIN}"
+      SESSION_COOKIE: anken_desktop_qa_session
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      LOG_CHANNEL: stderr
+    networks: [desktop-only]
+
+  desktop-db:
+    image: mysql:8.4
+    restart: "no"
+    environment:
+      MYSQL_DATABASE: anken_desktop_demo
+      MYSQL_USER: anken_desktop_user
+      MYSQL_PASSWORD: "${ANKEN_DESKTOP_DB_PASS:?Set ANKEN_DESKTOP_DB_PASS}"
+      MYSQL_ROOT_PASSWORD: "${ANKEN_DESKTOP_ROOT_PASS:?Set ANKEN_DESKTOP_ROOT_PASS}"
+    volumes:
+      - desktop-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--protocol=tcp", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 24
+    networks: [desktop-only]
+
+networks:
+  desktop-only:
+    driver: bridge
+
+volumes:
+  desktop-mysql: {}
