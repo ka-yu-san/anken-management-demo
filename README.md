@@ -2,6 +2,16 @@
 
 Excelでの案件管理をWeb化する想定のLaravelアプリです。稼働版とは独立したソース一式で、元のVM・DBには自動接続しません。起動済みの環境や本番配布物は含みません。公開先・公開範囲は未決定です。
 
+## 利用環境に合う手順を選ぶ
+
+| 環境 | 最初に読む手順 | 確認状況 |
+|---|---|---|
+| Windowsで新しく試す | [Windows導入・操作手順](WINDOWS.md) | PowerShellとWindows版MySQLを想定。Windows実機では未検証 |
+| 既存のMac・Multipass専用環境 | [Mac専用デモの起動・再開と隔離再導入](MAC.md) | Ubuntu VM内で新しいDBからの導入・HTTP動作・停止再開を確認。Macからの直接ブラウザ操作は対象外 |
+| PHPとブラウザが同じ端末のループバックを使える環境 | このページの「新規のローカル環境でのセットアップ」 | 標準的な手順例。以下のシェル例はUnix系向け |
+
+初期化済みの環境は各手順の「停止と再開」から進めます。WindowsとMacの手順を続けて実行する必要はありません。以下に記載した自動テスト・PDF・Excel・負荷の実績は、Windowsでの実績ではありません。
+
 ## 想定と機能
 
 元のExcelは未共有です。項目、業務ルール、取引先、金額、ユーザーはすべて架空です。初期データは管理者1人、一般スタッフ2人、案件8件です。日付は初期化日を基準に設定します。実データは入力しないでください。
@@ -21,35 +31,83 @@ Excelでの案件管理をWeb化する想定のLaravelアプリです。稼働�
 
 ## 新規のローカル環境でのセットアップ
 
-対象は新規・隔離済みのローカル環境です。元のデモや業務用のDB、設定、ユーザーを流用しないでください。以下の依存導入には通常ネットワークが必要です。以下は標準の手順です。今回の検証では依存パッケージの取得とスクリプトの実行を分けました。詳しい条件は「テストと制約」を参照してください。
+ここではPHPとブラウザが同じ端末のループバックを使える環境を想定します。起動済みの専用VMにはこの手順を重ねて実行しないでください。PHP 8.4系、Composer 2、必要なPHP拡張、MySQL 8.4が利用できることが前提です。実データや既存の接続設定は使用しません。
 
-1. 候補のルートで以下を実行します。例は初回用です。既存の環境ファイルを上書きしないでください。
+### 1. 新しい作業コピーを準備する
 
-    ```sh
-    umask 077
-    mkdir -p storage/app/private storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/framework/testing storage/logs bootstrap/cache
-    test ! -e .env && cp .env.example .env
-    ```
+隠しファイルを含むソースを新しいディレクトリに展開し、`artisan` と `composer.lock` がある場所で実行します。すでに `.env` や `bootstrap/cache/config.php` がある場合は中止し、新しいコピーか確認してください。
 
-2. 新しい空のMySQLデータベースと、そのDBだけを扱える専用ユーザーを用意します。ローカルの .env に接続先、DB名、専用ユーザー名とパスワードを設定します。DEMO_PASSWORD はDB用とは異なるランダムな半角英数字32文字以上、72バイト以内を推奨します。秘密値をソースやコマンド履歴に書かず、実際の .env を共有しないでください。APP_DEBUGは無効のまま使います。
+```sh
+php -v
+composer --version
+umask 077
+mkdir -p storage/app/private storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/framework/testing storage/logs bootstrap/cache
+test ! -e .env && cp .env.example .env
+```
 
-3. 依存パッケージの取得が許可された環境でのみ実行します。
+### 2. デモ専用の空DBと設定を準備する
 
-    ```sh
-    composer install
-    composer check-platform-reqs
-    php artisan key:generate
-    ```
+MySQL側で新しい空のデータベースと、そのDBだけを扱えるユーザーを用意します。アプリのマイグレーションはこのDBにテーブルを作成します。接続先が不明なときは先へ進まないでください。
 
-4. 接続先が新規の候補用DBであることを確認してから、次の処理を実行します。マイグレーションと初期データ作成は書き込みを伴います。
+- 新しい `.env` に `APP_ENV=local`、`APP_DEBUG=false`、`APP_URL=http://127.0.0.1:8100` を設定します。ひな形のURLは8000番なので、下の起動ポートに合わせます。
+- `DB_CONNECTION=mysql` とし、`DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USERNAME`、`DB_PASSWORD` を上記の専用DBに合わせます。Unixソケット接続ではPHPから見える `DB_SOCKET` も指定します。既存の環境変数や `DB_URL` で別の接続先が指定されていないか確認します。
+- `DEMO_PASSWORD` は架空ユーザーの初期ログイン用です。DB用とは異なるランダムな半角英数字32〜72文字を推奨します。値は手元で安全に管理し、画面共有、コマンド履歴、リポジトリに残さないでください。
+- 外部送信を避けるため、ひな形の `MAIL_MAILER=array` を維持します。
 
-    ```sh
-    php artisan migrate
-    php artisan db:seed
-    php artisan serve --host=127.0.0.1 --port=8100
-    ```
+### 3. 依存物を用意し、接続先を確認する
 
-5. ブラウザで http://127.0.0.1:8100 を開き、架空のアカウントを選択します。初期化時のデモ専用パスワードを入力してください。ローカルデモでは3人とも同じ設定値を使います。画面には表示しません。Seederはlocal/testingかつユーザーがいない場合に限定し、設定不足を拒否します。初期化後に環境変数だけ変更しても既存のパスワードは変わりません。
+以下はパッケージ取得が許可された環境での標準手順です。検証時は取得とスクリプト実行を分けました。詳細は「テストと制約」を参照してください。鍵の生成は新規コピーの初回だけです。
+
+```sh
+composer install
+composer check-platform-reqs
+php artisan key:generate
+php artisan tinker --execute='dump(app()->environment(), DB::connection()->getDriverName(), DB::selectOne("SELECT DATABASE() AS db")->db, count(DB::select("SHOW TABLES")));'
+```
+
+順に `local`、`mysql`、自分で用意したデモ用DB名、テーブル数 `0` であることを照合します。一つでも違う場合やコマンドが失敗した場合は中止します。
+
+### 4. テーブルと架空データを初期化する
+
+```sh
+php artisan migrate
+php artisan migrate:status
+```
+
+5件すべてが `Ran` なら、デモ用の初期データを一度だけ投入します。
+
+```sh
+php artisan db:seed
+php artisan tinker --execute='dump(App\Models\User::where("is_admin", true)->count(), App\Models\User::where("is_admin", false)->count(), App\Models\Project::count(), App\Models\Project::where("lock_version", 0)->count());'
+```
+
+初期値は管理者1人、一般スタッフ2人、案件8件、版番号0の案件8件です。Seederはlocal/testingかつユーザーがいない場合に限定し、設定不足を拒否します。初期化後に環境変数だけを変更しても、登録済みのパスワードは変わりません。
+
+### 5. 起動と画面確認
+
+```sh
+php artisan serve --host=127.0.0.1 --port=8100
+```
+
+実行したターミナルを開いたまま、同じ端末で [ログイン画面](http://127.0.0.1:8100/login) を開きます。架空アカウントを選び、初期化時のデモ専用パスワードを入力します。3人とも同じ設定値を使います。
+
+| 操作 | 初期データでの確認点 |
+|---|---|
+| 管理者で一覧を開く | 全8件。案件名「展示会パネル」で検索すると1件 |
+| 検索結果からCSV・帳票を開く | CSVは見出しとデータ1件。完了済みのため見積書・請求書の両方を表示可能 |
+| ログアウトし、一般スタッフで入り直す | 担当4件のみ。進捗とメモを編集でき、金額変更・CSV・帳票の操作は表示されない |
+| 任意の変更テスト | 架空の案件を登録し、進捗100%で完了になることを確認。登録後は件数や集計が変わるため、初期件数の確認を先に行う |
+
+## 停止と再開
+
+上の `artisan serve` は実行したターミナルで `Ctrl+C` を押して停止します。DBはそのまま残ります。再開時は専用MySQLの起動を確認し、同じ作業コピーで次を実行します。
+
+```sh
+php artisan migrate:status
+php artisan serve --host=127.0.0.1 --port=8100
+```
+
+通常の再開では `.env` の再作成、鍵の再生成、マイグレーションやSeederの再実行は不要です。`migrate:fresh` はテーブルを削除するので使いません。ポートが使用中の場合は別のアプリを止めず、起動ログとURLを確認してください。
 
 ## 既存のデモデータを引き継ぐ場合
 
