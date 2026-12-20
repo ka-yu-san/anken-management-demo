@@ -9,8 +9,8 @@
         @if($admin)<a class="primary" href="/new">案件を登録</a>@endif
     </div>
     <div class="summary">
-        <details>
-            <summary>期限アラート <strong>{{ $alerts->count() }}件</strong>　<span>通知例を確認</span></summary>
+        <details @if(request()->has('alerts_page')) open @endif>
+            <summary>期限アラート <strong>{{ $alerts->total() }}件</strong>　<span>通知例を確認</span></summary>
             <p class="hint">未完了で納期が過ぎた案件と、今日から3日先までの案件です。実際には送信されません。</p>
             @forelse($alerts as $a)
             <details class="alert-item">
@@ -21,6 +21,13 @@
                 <a href="/projects/{{ $a->id }}">案件を確認</a>
             </details>
             @empty<p>対象案件はありません。</p>@endforelse
+            @if($alerts->hasPages())
+            <div class="pages">
+                @if($alerts->previousPageUrl())<a href="{{ $alerts->previousPageUrl() }}">前の通知</a>@endif
+                {{ $alerts->currentPage() }} / {{ $alerts->lastPage() }}
+                @if($alerts->nextPageUrl())<a href="{{ $alerts->nextPageUrl() }}">次の通知</a>@endif
+            </div>
+            @endif
         </details>
         <a href="#sales">今月の売上 <strong>¥{{ number_format($current->sales) }}</strong>　完了 {{ $current->qty }}件</a>
     </div>

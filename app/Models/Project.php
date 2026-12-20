@@ -10,10 +10,25 @@ class Project extends Model
 
     protected static function booted(): void
     {
-        static::saving(function (Project $project) {
-            $project->completed_on = (int) $project->progress === 100
-                ? ($project->completed_on ?? today()->toDateString()) : null;
-        });
+        static::saving(fn (Project $project) => $project->syncCompletionDate());
+    }
+
+    private function syncCompletionDate(): void
+    {
+        $this->completed_on = (int) $this->progress === 100
+            ? ($this->completed_on ?? today()->toDateString()) : null;
+    }
+
+    public function saveIfCurrent(User $actor, int $expectedVersion, array $attributes): bool
+    {
+        $this->fill($attributes);
+        // A conditional bulk update does not fire the Eloquent saving event.
+        $this->syncCompletionDate();
+
+        return self::visible($actor)
+            ->whereKey($this->getKey())
+            ->where('lock_version', $expectedVersion)
+            ->increment('lock_version', 1, $this->getDirty()) === 1;
     }
 
     public function owner()

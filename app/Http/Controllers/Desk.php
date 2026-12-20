@@ -37,8 +37,10 @@ class Desk extends Controller
         ]);
         $query = Project::visible($r->user())->with('owner');
         if ($r->filled('q')) {
-            $term = '%'.addcslashes($r->input('q'), '\\%_').'%';
-            $query->where(fn ($q) => $q->where('title','like',$term)->orWhere('client','like',$term));
+            $term = '%'.strtr($r->input('q'), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+            $query->where(fn ($q) => $q
+                ->whereRaw("title LIKE ? ESCAPE '!'", [$term])
+                ->orWhereRaw("client LIKE ? ESCAPE '!'", [$term]));
         }
         if ($r->filled('owner')) $query->where('user_id',$r->input('owner'));
         if ($r->filled('from')) $query->where('due','>=',$r->input('from'));
@@ -57,13 +59,18 @@ class Desk extends Controller
         $projects = $this->filtered($r)->paginate(15)->withQueryString();
         $base = Project::visible($r->user());
         $alerts = (clone $base)->with('owner')->whereNull('completed_on')
-            ->where('due','<=',today()->addDays(3)->toDateString())->orderBy('due')->get();
+            ->where('due','<=',today()->addDays(3)->toDateString())->orderBy('due')->orderBy('id')
+            ->paginate(15, ['*'], 'alerts_page')->withQueryString();
+        $start = today()->startOfMonth()->subMonths(5);
+        $totals = (clone $base)
+            ->whereBetween('completed_on', [$start->toDateString(), today()->endOfMonth()->toDateString()])
+            ->selectRaw('substr(completed_on, 1, 7) as period, count(*) as qty, sum(amount) as sales')
+            ->groupBy('period')->get()->keyBy('period');
         $months = [];
-        foreach (range(5,0) as $i) {
-            $start = today()->startOfMonth()->subMonths($i);
-            $months[$start->format('Y/m')] = (clone $base)
-                ->whereBetween('completed_on',[$start->toDateString(),$start->copy()->endOfMonth()->toDateString()])
-                ->selectRaw('count(*) as qty, coalesce(sum(amount),0) as sales')->first();
+        for ($i = 0; $i < 6; $i++) {
+            $month = $start->copy()->addMonths($i);
+            $months[$month->format('Y/m')] = $totals->get($month->format('Y-m'))
+                ?? (object) ['qty' => 0, 'sales' => 0];
         }
         $owners = $r->user()->is_admin ? User::orderBy('name')->get() : collect([$r->user()]);
         return view('desk',compact('projects','alerts','months','owners'));
@@ -115,8 +122,26 @@ class Desk extends Controller
             'due'=>'required|date_format:Y-m-d|after_or_equal:1000-01-01',
             'amount'=>'required|integer|between:0,999999999',
         ];
-        $project->fill($r->validate($rules + ($r->user()->is_admin ? $admin : array_fill_keys(array_keys($admin),'missing'))));
-        $project->save();
+        $rules += $r->user()->is_admin ? $admin : array_fill_keys(array_keys($admin), 'missing');
+        $rules['lock_version'] = $project->exists ? 'required|integer|min:0' : 'missing';
+        $data = $r->validate($rules);
+
+        if (!$project->exists) {
+            Project::create($data);
+        } else {
+            $version = (int) $data['lock_version'];
+            unset($data['lock_version']);
+
+            if (!$project->saveIfCurrent($r->user(), $version, $data)) {
+                $latest = Project::visible($r->user())->findOrFail($project->id);
+
+                return response()->view('conflict', [
+                    'latest' => $latest,
+                    'attempt' => $data,
+                    'owners' => $r->user()->is_admin ? User::pluck('name', 'id') : collect(),
+                ], 409)->header('Cache-Control', 'no-store');
+            }
+        }
         return redirect('/')->with('saved','案件を保存しました。');
     }
 

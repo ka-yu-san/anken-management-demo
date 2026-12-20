@@ -169,3 +169,7 @@ code{color:var(--ink);user-select:all;font-size:1rem}
   .paper article{margin:0;padding:0;border:0;color:black}
   .paper tr{break-inside:avoid}
 }
+.comparison{table-layout:fixed;margin-top:24px}
+.comparison th:first-child{width:24%}
+.comparison td{white-space:pre-wrap;vertical-align:top;overflow-wrap:anywhere}
+.editor p+.actions{margin-top:16px}

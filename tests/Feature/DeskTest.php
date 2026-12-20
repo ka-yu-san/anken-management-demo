@@ -104,11 +104,11 @@ class DeskTest extends TestCase
         $this->get('/csv')->assertForbidden();
         $this->post('/projects')->assertForbidden();
         $this->get('/projects/'.$mine->id.'/quote')->assertForbidden();
-        $this->put('/projects/'.$mine->id,['progress'=>20,'amount'=>1])->assertSessionHasErrors('amount');
-        $this->put('/projects/'.$mine->id,['progress'=>100])->assertRedirect('/');
+        $this->put('/projects/'.$mine->id,['progress'=>20,'amount'=>1,'lock_version'=>0])->assertSessionHasErrors('amount');
+        $this->put('/projects/'.$mine->id,['progress'=>100,'lock_version'=>0])->assertRedirect('/');
         $this->assertSame('2026-07-15',$mine->refresh()->completed_on);
         $this->assertNull($mine->alert());
-        $this->put('/projects/'.$mine->id,['progress'=>50])->assertRedirect('/');
+        $this->put('/projects/'.$mine->id,['progress'=>50,'lock_version'=>1])->assertRedirect('/');
         $this->assertNull($mine->refresh()->completed_on);
         $this->assertSame('進行中',$mine->stage());
     }
@@ -141,7 +141,7 @@ class DeskTest extends TestCase
         $this->assertStringNotContainsString('採用サイト制作',$csv);
         $this->get('/projects/'.$p->id.'/quote')->assertOk()->assertSee('見積書');
         $this->get('/projects/'.$p->id.'/invoice')->assertForbidden();
-        $this->put('/projects/'.$p->id,['progress'=>100]+$data)->assertRedirect('/');
+        $this->put('/projects/'.$p->id,['progress'=>100,'lock_version'=>0]+$data)->assertRedirect('/');
         $this->get('/projects/'.$p->id.'/invoice')->assertOk()->assertSee('請求書');
     }
 
@@ -181,11 +181,93 @@ class DeskTest extends TestCase
         $data = $p->only('title','client','amount','user_id','due');
         $url = '/projects/'.$p->id;
         $this->actingAs($this->user());
-        $this->put($url,$data+['progress'=>100])->assertRedirect('/');
+        $this->put($url,$data+['progress'=>100,'lock_version'=>0])->assertRedirect('/');
         $this->get($url)->assertSee($url.'/invoice');
         $this->get($url.'/invoice')->assertOk();
-        $this->put($url,$data+['progress'=>99])->assertRedirect('/');
+        $this->put($url,$data+['progress'=>99,'lock_version'=>1])->assertRedirect('/');
         $this->get($url)->assertDontSee($url.'/invoice');
         $this->get($url.'/invoice')->assertForbidden();
+    }
+
+    public function test_stale_admin_cannot_undo_staff_completion_in_the_same_second(): void
+    {
+        $staff = $this->user('sato');
+        $p = Project::visible($staff)->whereNull('completed_on')->firstOrFail();
+        $url = '/projects/'.$p->id;
+        $stale = ['lock_version'=>0, 'amount'=>1234, 'memo'=>'<古い画面>'] +
+            $p->only('title','client','user_id','due','progress');
+        $stamp = $p->updated_at;
+
+        $this->actingAs($staff)->put($url, [
+            'lock_version'=>0, 'progress'=>100, 'memo'=>'納品済み',
+        ])->assertRedirect('/');
+        $this->assertTrue($stamp->equalTo($p->fresh()->updated_at));
+        $this->actingAs($this->user())->put($url, $stale)
+            ->assertStatus(409)->assertSee('納品済み')->assertSee('<古い画面>')
+            ->assertDontSee('<古い画面>', false)->assertSee('1234')
+            ->assertDontSee('変更を保存');
+        $this->assertDatabaseHas('projects', [
+            'id'=>$p->id, 'progress'=>100, 'completed_on'=>'2026-07-15',
+            'memo'=>'納品済み', 'amount'=>$p->amount, 'lock_version'=>1,
+        ]);
+        $this->get($url.'/invoice')->assertOk();
+        $this->get($url)->assertSee('name="lock_version" value="1"', false);
+        $this->put($url, ['lock_version'=>1, 'progress'=>100, 'memo'=>'再確認'] + $stale)
+            ->assertRedirect('/');
+        $this->assertDatabaseHas('projects', ['id'=>$p->id, 'amount'=>1234, 'lock_version'=>2]);
+    }
+
+    public function test_staff_retry_validation_and_reassignment(): void
+    {
+        $staff = $this->user('sato');
+        $p = Project::visible($staff)->firstOrFail();
+        $url = '/projects/'.$p->id;
+        $this->actingAs($staff);
+        foreach ([[], ['lock_version'=>-1], ['lock_version'=>'x']] as $bad) {
+            $this->put($url, $bad + ['progress'=>10])->assertSessionHasErrors('lock_version');
+        }
+        $this->put($url, ['progress'=>90,'lock_version'=>0])->assertRedirect('/');
+        $this->from($url)->put($url, ['progress'=>101,'lock_version'=>'0'])->assertSessionHasErrors('progress');
+        $this->get($url)->assertSee('name="lock_version" value="0"', false);
+        $this->put($url, ['progress'=>91,'memo'=>'未保存メモ','lock_version'=>0])
+            ->assertStatus(409)->assertSee('未保存メモ')->assertDontSee('税込金額');
+        $this->actingAs($this->user())->put($url, [
+            'user_id'=>$this->user('mori')->id, 'lock_version'=>1, 'memo'=>'新担当のみ',
+        ] + $p->fresh()->only('title','client','due','progress','amount'))->assertRedirect('/');
+        $this->actingAs($staff)->get($url)->assertNotFound();
+        $this->put($url, ['lock_version'=>1,'progress'=>50])->assertNotFound()->assertDontSee('新担当のみ');
+    }
+
+    public function test_literal_search_and_paginated_alerts_and_csv(): void
+    {
+        $p = Project::firstOrFail();
+        for ($i=0; $i<18; $i++) {
+            Project::create(['title'=>"20%off_!記号$i", 'memo'=>"記録,内訳\n\"見本\""] +
+                $p->only('user_id','client','due','progress','amount'));
+        }
+        $this->actingAs($this->user());
+        $filter = '?'.http_build_query(['q'=>'20%off_!']);
+        $this->get('/'.$filter)->assertViewHas('projects',fn ($r)=>$r->total()===18 && $r->count()===15)
+            ->assertViewHas('alerts',fn ($r)=>$r->total()===21 && $r->count()===15)->assertSee('次の通知');
+        $this->get('/'.$filter.'&page=2&alerts_page=2')
+            ->assertViewHas('projects',fn ($r)=>$r->count()===3)
+            ->assertViewHas('alerts',fn ($r)=>$r->count()===6);
+        $csv = $this->get('/csv'.$filter)->assertOk()->streamedContent();
+        $this->assertSame(18,substr_count($csv,'20%off_!記号'));
+        $this->assertStringContainsString("\"記録,内訳\n\"\"見本\"\"\"",$csv);
+    }
+
+    public function test_six_months_across_year_boundary_and_staff_scope(): void
+    {
+        $this->travelTo(now()->setDate(2027,1,1)->startOfDay());
+        $p = Project::visible($this->user('sato'))->firstOrFail();
+        $p->progress = 100;
+        $p->completed_on = '2026-12-31';
+        $p->save();
+        $this->actingAs($this->user('sato'))->get('/')->assertViewHas('months',
+            fn ($m)=>count($m)===6 && (int)$m['2026/12']->sales===(int)$p->amount
+                && (int)$m['2027/01']->qty===0 && !isset($m['2026/07']));
+        $this->actingAs($this->user('mori'))->get('/')->assertViewHas('months',
+            fn ($m)=>(int)$m['2026/12']->qty===0);
     }
 }

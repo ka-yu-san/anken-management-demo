@@ -13,7 +13,10 @@
     @endif
     <form method="post" action="/projects{{ $project->exists ? '/'.$project->id : '' }}">
         @csrf
-        @if($project->exists) @method('PUT') @endif
+        @if($project->exists)
+            @method('PUT')
+            <input type="hidden" name="lock_version" value="{{ old('lock_version', $project->lock_version) }}">
+        @endif
         @if(auth()->user()->is_admin)
         <fieldset>
             <legend>案件情報</legend>
