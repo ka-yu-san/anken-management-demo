@@ -14,7 +14,9 @@ Route::middleware('auth')->controller(Desk::class)->group(function () {
     Route::get('/csv', 'csv');
     Route::get('/new', 'create');
     Route::post('/projects', 'store');
-    Route::get('/projects/{project}', 'edit');
-    Route::put('/projects/{project}', 'update');
-    Route::get('/projects/{project}/{kind}', 'paper')->whereIn('kind', ['quote','invoice']);
+    Route::get('/projects/{project}', 'edit')->whereNumber('project');
+    Route::put('/projects/{project}', 'update')->whereNumber('project');
+    Route::get('/projects/{project}/{kind}', 'paper')
+        ->whereNumber('project')
+        ->whereIn('kind', ['quote', 'invoice']);
 });

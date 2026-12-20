@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\{Project, User};
 use Illuminate\Support\Facades\{DB, Mail, Http};
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class DeskTest extends TestCase
@@ -41,6 +42,55 @@ class DeskTest extends TestCase
         $this->assertAuthenticatedAs($this->user());
         $this->post('/logout')->assertRedirect('/login');
         $this->assertGuest();
+    }
+
+    public static function invalidProjectRoutes(): iterable
+    {
+        $ids = [
+            'letters' => 'abc',
+            'scientific notation' => '1e0',
+            'zero' => '0',
+            'max plus one' => substr((string) PHP_INT_MIN, 1),
+            '256 digits' => str_repeat('9', 256),
+        ];
+
+        foreach ($ids as $case => $id) {
+            yield "edit: $case" => ['GET', "/projects/$id"];
+            yield "update: $case" => ['PUT', "/projects/$id"];
+            yield "quote: $case" => ['GET', "/projects/$id/quote"];
+            yield "invoice: $case" => ['GET', "/projects/$id/invoice"];
+        }
+    }
+
+    #[DataProvider('invalidProjectRoutes')]
+    public function test_invalid_project_id_returns_404(string $method, string $uri): void
+    {
+        $this->actingAs($this->user())->call($method, $uri)->assertNotFound();
+    }
+
+    public function test_maximum_integer_id_does_not_alias_overflowing_ids(): void
+    {
+        $project = Project::whereNotNull('completed_on')->firstOrFail();
+        DB::table('projects')->where('id', $project->id)->update(['id' => PHP_INT_MAX]);
+        $this->actingAs($this->user());
+        $url = '/projects/'.PHP_INT_MAX;
+
+        $this->get($url)->assertOk()->assertSee($project->title);
+        $this->get($url.'/invoice')->assertOk()->assertSee($project->title);
+        $this->get('/projects/'.substr((string) PHP_INT_MIN, 1))->assertNotFound();
+    }
+
+    public function test_missing_project_and_unknown_document_return_404(): void
+    {
+        $this->actingAs($this->user());
+        $id = Project::max('id');
+        $missing = '/projects/'.($id + 1);
+
+        $this->get($missing)->assertNotFound();
+        $this->put($missing)->assertNotFound();
+        $this->get($missing.'/quote')->assertNotFound();
+        $this->get($missing.'/invoice')->assertNotFound();
+        $this->get('/projects/'.$id.'/unknown')->assertNotFound();
     }
 
     public function test_staff_scope_and_writes(): void
