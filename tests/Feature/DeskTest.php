@@ -257,6 +257,27 @@ class DeskTest extends TestCase
         $this->assertStringContainsString("\"記録,内訳\n\"\"見本\"\"\"",$csv);
     }
 
+    public function test_monthly_charts_use_independent_scales_and_ignore_list_filters(): void
+    {
+        $page = $this->actingAs($this->user())->get('/?stage=未着手')->assertOk();
+        $page->assertSeeText('2026/02 〜 2026/07')->assertSeeText('完了案件数');
+        $chart = explode('<section id="sales">', $page->getContent())[1];
+        $this->assertSame(12, substr_count($chart, 'class="track"'));
+        $this->assertStringContainsString('¥143,000', $chart);
+        // July has the most completions; June has the highest sales.
+        preg_match_all('/style="width:([0-9.]+)%"/', $chart, $widths);
+        $this->assertSame(['61.9', '100', '100', '50', '57.14', '50', '0', '0', '0', '0', '0', '0'], $widths[1]);
+    }
+
+    public function test_monthly_charts_with_no_visible_completions(): void
+    {
+        $this->travelTo(now()->setDate(2027, 1, 1)->startOfDay());
+        $page = $this->actingAs($this->user('mori'))->get('/')->assertOk();
+        $page->assertSeeText('2026/08 〜 2027/01');
+        $chart = explode('<section id="sales">', $page->getContent())[1];
+        $this->assertSame(12, substr_count($chart, 'style="width:0%"'));
+    }
+
     public function test_six_months_across_year_boundary_and_staff_scope(): void
     {
         $this->travelTo(now()->setDate(2027,1,1)->startOfDay());

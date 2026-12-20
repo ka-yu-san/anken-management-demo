@@ -77,15 +77,28 @@
     @endif
 </section>
 <section id="sales">
+    @php($maxSales = max(1, collect($months)->max('sales')))
+    @php($maxCount = max(1, collect($months)->max('qty')))
     <div class="bar"><h2>月別売上と完了件数</h2><a href="#projects">案件一覧に戻る</a></div>
-    <p class="hint">直近6か月の完了日を基準に集計しています。案件一覧の検索条件は反映されません。</p>
-    <table class="totals" aria-label="月別売上と完了件数">
-        <thead><tr><th>完了月</th><th class="num">売上（税込）</th><th class="num">完了件数</th><th>売上の比較</th></tr></thead>
+    <p class="hint" id="sales-scope">
+        {{ array_key_first($months) }} 〜 {{ array_key_last($months) }}（直近6か月）<br>
+        このデモでは案件数を「完了案件数」と仮定し、閲覧できる案件の税込金額と件数を完了月ごとに集計します。
+        一覧の検索条件は反映されません。横棒は売上・件数それぞれの期間内最大値を基準にしています。
+    </p>
+    <table class="totals" aria-label="月別売上と完了件数" aria-describedby="sales-scope">
+        <thead><tr><th scope="col">完了月</th><th scope="col" class="num">売上（税込）</th><th scope="col" class="num">完了案件数</th></tr></thead>
         <tbody>
-        @foreach(array_reverse($months,true) as $month=>$m)
+        @foreach(array_reverse($months, true) as $month => $m)
         <tr>
-            <th scope="row">{{ $month }}</th><td class="num">¥{{ number_format($m->sales) }}</td><td class="num">{{ $m->qty }}件</td>
-            <td><div class="track"><div style="width:{{ 100*$m->sales/max(1,collect($months)->max('sales')) }}%"></div></div></td>
+            <th scope="row">{{ $month }}</th>
+            <td class="num">
+                ¥{{ number_format($m->sales) }}
+                <div class="track" aria-hidden="true"><div style="width:{{ round(100 * $m->sales / $maxSales, 2) }}%"></div></div>
+            </td>
+            <td class="num">
+                {{ number_format($m->qty) }}件
+                <div class="track" aria-hidden="true"><div style="width:{{ round(100 * $m->qty / $maxCount, 2) }}%"></div></div>
+            </td>
         </tr>
         @endforeach
         </tbody>

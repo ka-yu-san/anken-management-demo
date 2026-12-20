@@ -82,8 +82,9 @@ thead th{background:var(--subtle);font-size:.875rem;color:#384957;border-top:1px
 #sales{margin-top:44px;scroll-margin-top:16px}
 #sales p{margin:6px 0 16px}
 .totals tbody th{font-weight:400}
-.totals th:last-child{width:50%}
-.track{height:10px;background:#e9eef3}
+.totals th:first-child{width:8em;white-space:nowrap}
+.totals .num{width:45%}
+.track{margin-top:5px;height:10px;background:#e9eef3}
 .track div{height:100%;background:#42688e}
 /* Forms */
 .editor,.login,.paper{margin-inline:auto}
@@ -132,7 +133,6 @@ code{color:var(--ink);user-select:all;font-size:1rem}
   .records .warning{margin-left:8px}
   .records .actions{flex-wrap:wrap}
   .records .actions a{padding-block:5px}
-  .totals th:last-child{width:36%}
 }
 @media(max-width:760px){
   nav{gap:6px 14px}
@@ -159,7 +159,8 @@ code{color:var(--ink);user-select:all;font-size:1rem}
   .records tr{gap:8px}
   .records td[data-label]::before{display:block;width:auto}
   .records td:first-child small{display:block;margin:0}
-  .totals tr>:last-child{display:none}
+  .totals th:first-child{width:auto}
+  .totals .num{width:auto;white-space:normal;overflow-wrap:anywhere}
   .paper th,.paper td,.totals th,.totals td{padding:8px 4px;font-size:.875rem}
 }
 @media print{

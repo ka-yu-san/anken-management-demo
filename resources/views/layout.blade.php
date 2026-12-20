@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>@yield('title','案件管理') | 青葉制作室</title>
-<link rel="stylesheet" href="/desk.css?v=4">
+<link rel="stylesheet" href="/desk.css?v=5">
 </head>
 <body>
 <header>
